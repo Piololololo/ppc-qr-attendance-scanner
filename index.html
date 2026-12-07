@@ -126,15 +126,19 @@
         return;
       }
 
-      scanner = new Html5QrcodeScanner(
-        "reader",
-        {
-          fps: 10,
-          qrbox: { width: 250, height: 250 },
-          rememberLastUsedCamera: true
-        },
-        false
-      );
+scanner = new Html5QrcodeScanner(
+  "reader",
+  {
+    fps: 15,
+    videoConstraints: {
+      facingMode: { ideal: "environment" },
+      width: { ideal: 1920 },
+      height: { ideal: 1080 }
+    },
+    rememberLastUsedCamera: true
+  },
+  false
+);
 
       scanner.render(
         function(decodedText) {
