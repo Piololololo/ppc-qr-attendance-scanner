@@ -1,0 +1,245 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PPC QR Attendance Scanner</title>
+
+  <script src="https://unpkg.com/html5-qrcode"></script>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f3f4f6;
+      margin: 0;
+      padding: 20px;
+      color: #1f2937;
+    }
+
+    .container {
+      max-width: 480px;
+      margin: 20px auto;
+      background: white;
+      padding: 22px;
+      border-radius: 14px;
+      box-shadow: 0 4px 16px rgba(0,0,0,.08);
+    }
+
+    h2 { text-align: center; margin-top: 0; }
+    label { display: block; margin: 14px 0 6px; font-weight: bold; }
+
+    input, button {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 13px;
+      font-size: 16px;
+      border-radius: 8px;
+    }
+
+    input {
+      border: 1px solid #cbd5e1;
+    }
+
+    button {
+      border: 0;
+      background: #14532d;
+      color: white;
+      font-weight: bold;
+      margin-top: 14px;
+    }
+
+    #reader { margin-top: 18px; }
+    #status {
+      margin-top: 16px;
+      padding: 13px;
+      border-radius: 8px;
+      background: #f1f5f9;
+      min-height: 24px;
+      overflow-wrap: anywhere;
+    }
+
+    .small {
+      color: #64748b;
+      font-size: 13px;
+      text-align: center;
+    }
+  </style>
+</head>
+
+<body>
+  <main class="container">
+    <h2>PPC QR ATTENDANCE</h2>
+    <p class="small">Student Attendance — Time In</p>
+
+    <label for="eventId">Event ID</label>
+    <input id="eventId" type="text" placeholder="Enter the active Event ID">
+
+    <button id="startButton" onclick="startScanner()">
+      START QR SCANNER
+    </button>
+
+    <div id="reader"></div>
+    <div id="status">Enter the Event ID, then start the scanner.</div>
+
+    <p class="small">
+      Allow camera access when Chrome asks for permission.
+    </p>
+  </main>
+
+  <iframe name="postFrame" style="display:none"></iframe>
+
+  <form id="postForm" method="POST" target="postFrame"
+        style="display:none">
+    <input name="action" value="externalScan">
+    <input name="studentId" id="postStudentId">
+    <input name="eventId" id="postEventId">
+    <input name="requestId" id="postRequestId">
+  </form>
+
+  <script>
+    // Replace this with your deployed Apps Script /exec URL.
+    const GAS_URL = "PASTE_YOUR_APPS_SCRIPT_EXEC_URL_HERE";
+
+    let scanner = null;
+    let busy = false;
+
+    function showStatus(message) {
+      document.getElementById("status").textContent = message;
+    }
+
+    function startScanner() {
+      const eventId = document.getElementById("eventId").value.trim();
+
+      if (!eventId) {
+        showStatus("Please enter the Event ID first.");
+        return;
+      }
+
+      if (!GAS_URL.startsWith("https://script.google.com/")) {
+        showStatus("Please configure your Apps Script URL first.");
+        return;
+      }
+
+      if (scanner) {
+        showStatus("Scanner is already running.");
+        return;
+      }
+
+      scanner = new Html5QrcodeScanner(
+        "reader",
+        {
+          fps: 10,
+          qrbox: { width: 250, height: 250 },
+          rememberLastUsedCamera: true
+        },
+        false
+      );
+
+      scanner.render(
+        function(decodedText) {
+          if (busy) return;
+
+          const studentId = String(decodedText).trim();
+
+          if (!studentId) return;
+
+          busy = true;
+          showStatus("QR detected. Recording attendance...");
+
+          scanner.clear().then(() => {
+            scanner = null;
+            submitAttendance(studentId, eventId);
+          }).catch(() => {
+            scanner = null;
+            submitAttendance(studentId, eventId);
+          });
+        },
+        function() {
+          // Ignore repeated camera scan messages.
+        }
+      );
+
+      showStatus("Scanner ready. Point the camera at the student's QR code.");
+    }
+
+    function submitAttendance(studentId, eventId) {
+      const requestId = "req_" +
+        Date.now() + "_" +
+        Math.random().toString(36).slice(2, 14);
+
+      document.getElementById("postStudentId").value = studentId;
+      document.getElementById("postEventId").value = eventId;
+      document.getElementById("postRequestId").value = requestId;
+      document.getElementById("postForm").action = GAS_URL;
+
+      document.getElementById("postForm").submit();
+
+      checkResult(requestId, 0);
+    }
+
+    function checkResult(requestId, attempt) {
+      if (attempt >= 20) {
+        showStatus(
+          "No confirmation received. Check your internet connection " +
+          "and the ATTENDANCE sheet before scanning again."
+        );
+        busy = false;
+        return;
+      }
+
+      const callbackName = "scanCallback_" + attempt;
+
+      window[callbackName] = function(result) {
+        const script = document.getElementById(callbackName);
+        if (script) script.remove();
+
+        delete window[callbackName];
+
+        if (result.pending) {
+          setTimeout(() => checkResult(requestId, attempt + 1), 1000);
+          return;
+        }
+
+        if (result.success) {
+          showStatus(
+            "SUCCESS: " + result.studentName +
+            " | " + result.eventName +
+            " | " + result.time
+          );
+        } else {
+          showStatus(
+            (result.duplicate ? "DUPLICATE: " : "NOTICE: ") +
+            result.message
+          );
+        }
+
+        busy = false;
+
+        // Restart the scanner after the result is shown.
+        setTimeout(() => {
+          if (!scanner) startScanner();
+        }, 1800);
+      };
+
+      const script = document.createElement("script");
+      script.id = callbackName;
+
+      script.onerror = function() {
+        script.remove();
+        delete window[callbackName];
+        setTimeout(() => checkResult(requestId, attempt + 1), 1000);
+      };
+
+      const url = GAS_URL +
+        "?action=scanStatus" +
+        "&requestId=" + encodeURIComponent(requestId) +
+        "&callback=" + encodeURIComponent(callbackName) +
+        "&t=" + Date.now();
+
+      script.src = url;
+      document.body.appendChild(script);
+    }
+  </script>
+</body>
+</html>
