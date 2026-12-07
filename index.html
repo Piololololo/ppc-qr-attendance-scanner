@@ -72,12 +72,28 @@
     <h2>PPC QR ATTENDANCE</h2>
     <p class="small">Student Attendance — Time In</p>
 
-    <label for="eventId">Event ID</label>
-    <input id="eventId" type="text" placeholder="Enter the active Event ID">
+<label for="eventId">Event ID</label>
+<input id="eventId" type="text" placeholder="Enter the active Event ID">
 
-    <button id="startButton" onclick="startScanner()">
-      START QR SCANNER
-    </button>
+<label for="manualStudentId">Manual Student ID Entry</label>
+<input
+  id="manualStudentId"
+  type="text"
+  placeholder="Enter Student ID Number"
+  autocomplete="off"
+>
+
+<button id="manualButton" onclick="submitManualId()">
+  SUBMIT STUDENT ID
+</button>
+
+<p class="small">
+  Use this option if the student's QR code cannot be scanned.
+</p>
+
+<button id="startButton" onclick="startScanner()">
+  START QR SCANNER
+</button>
 
     <div id="reader"></div>
     <div id="status">Enter the Event ID, then start the scanner.</div>
@@ -167,6 +183,50 @@ scanner = new Html5QrcodeScanner(
       showStatus("Scanner ready. Point the camera at the student's QR code.");
     }
 
+async function submitManualId() {
+  const studentId = document
+    .getElementById("manualStudentId")
+    .value.trim();
+
+  const eventId = document
+    .getElementById("eventId")
+    .value.trim();
+
+  if (!eventId) {
+    showStatus("Please enter the Event ID first.");
+    return;
+  }
+
+  if (!studentId) {
+    showStatus("Please enter the Student ID.");
+    return;
+  }
+
+  if (busy) {
+    showStatus("Please wait for the previous attendance request.");
+    return;
+  }
+
+  busy = true;
+
+  // Stop the camera scanner if it is currently active.
+  if (scanner) {
+    try {
+      await scanner.clear();
+    } catch (error) {
+      // Continue with manual attendance submission.
+    }
+
+    scanner = null;
+  }
+
+  showStatus("Submitting manual attendance...");
+
+  submitAttendance(studentId, eventId);
+
+  document.getElementById("manualStudentId").value = "";
+}
+    
     function submitAttendance(studentId, eventId) {
       const requestId = "req_" +
         Date.now() + "_" +
